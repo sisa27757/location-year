@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>1년 위치기록</title>
+<script>
+/* ONE store H5 SDK v1.2.0 (원스토어 등록 대비, 없어도 동작) */
+(function(){
+  var resolveReady;
+  var bridge={sdk:null,initialized:false,gameReady:new Promise(function(r){resolveReady=r}),markGameReady:function(){resolveReady()}};
+  window.__onestoreBridge=bridge;
+  setTimeout(function(){resolveReady()},30000);
+  import("https://h5sdk.onestore.net/lib/v1.2.0/onestore-h5-sdk.min.js")
+  .then(function(mod){
+    var sdk=mod.createSDK(); bridge.sdk=sdk;
+    sdk.on("pause",function(){}); sdk.on("resume",function(){}); sdk.on("exit",function(){});
+    if(sdk.onBackPressed)sdk.onBackPressed(function(){return false});
+    return sdk.initializeAsync().then(function(info){
+      if(info&&info.err)return;
+      bridge.initialized=true; sdk.setLoadingProgress(50);
+      return bridge.gameReady.then(function(){
+        sdk.setLoadingProgress(100);
+        return sdk.startGameAsync().catch(function(){});
+      });
+    });
+  }).catch(function(){});
+})();
+</script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:sans-serif;background:#111;color:#fff;display:flex;justify-content:center}
+#app{width:100%;max-width:520px;min-height:100dvh;padding:14px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:26px;margin:0}
+.note{color:#aaa;font-size:15px;line-height:1.5}
+#status{background:#1c1c1c;border-radius:16px;padding:14px;font-size:18px;line-height:1.6}
+#status b{color:#30d158}
+.row{display:flex;gap:8px}
+button{border:0;border-radius:14px;padding:15px 10px;font-size:18px;font-weight:700;flex:1}
+#startBtn{background:#30d158;color:#000}
+#stopBtn{background:#ff453a;color:#fff}
+.sub{background:#2a2a2a;color:#fff;font-weight:600}
+canvas{width:100%;height:320px;background:#16202a;border-radius:16px}
+#stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
+#stats div{background:#1c1c1c;border-radius:14px;padding:12px 4px}
+#stats b{display:block;font-size:22px;color:#30d158}
+#stats span{font-size:14px;color:#aaa}
+#list{background:#1c1c1c;border-radius:16px;padding:12px;max-height:36dvh;overflow:auto}
+#list h2{font-size:19px;margin:0 0 8px}
+.item{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid #333;font-size:16px}
+.item span:first-child{color:#aaa;flex:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>1년 위치기록</h1>
+  <div class="note">내 GPS 위치를 이 기기에만 저장해요. 서버로 보내지 않아요. 앱 화면이 켜져 있을 때 기록되고, 앱을 닫으면 기록이 멈춰요. 1년(365일) 지난 기록은 자동으로 지워져요.</div>
+  <div id="status">아직 기록 안 함<br><span style="color:#aaa">기록 시작을 누르고 위치 권한을 허용하세요</span></div>
+  <div class="row">
+    <button id="startBtn">기록 시작</button>
+    <button id="stopBtn">기록 중지</button>
+  </div>
+  <canvas id="map" width="640" height="440"></canvas>
+  <div id="stats">
+    <div><b id="cnt">0</b><span>기록 지점</span></div>
+    <div><b id="dist">0km</b><span>총 이동거리</span></div>
+    <div><b id="days">0일</b><span>기록한 날</span></div>
+  </div>
+  <div class="row">
+    <button class="sub" id="nowBtn">지금 위치 1번 기록</button>
+    <button class="sub" id="exportBtn">기록 내보내기</button>
+    <button class="sub" id="clearBtn">전부 삭제</button>
+  </div>
+  <div id="list"><h2>날짜별 기록</h2><div id="items"></div></div>
+</div>
+<script>
+var pts=[];
+try{pts=JSON.parse(localStorage.getItem("location-year")||"[]")}catch(e){pts=[]}
+var watchId=null;
+var YEAR=365*24*60*60*1000;
+function prune(){
+  var cut=Date.now()-YEAR;
+  pts=pts.filter(function(p){return p.t>=cut});
+}
+function save(){prune();try{localStorage.setItem("location-year",JSON.stringify(pts))}catch(e){}}
+function hav(a,b){
+  var R=6371000,dLat=(b.lat-a.lat)*Math.PI/180,dLng=(b.lng-a.lng)*Math.PI/180;
+  var s=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+function addPoint(lat,lng,acc){
+  var p={t:Date.now(),lat:lat,lng:lng,acc:Math.round(acc||0)};
+  var last=pts[pts.length-1];
+  if(last&&hav(last,p)<30&&p.t-last.t<60000)return false;
+  pts.push(p);save();render();
+  return true;
+}
+function fmtDate(t){
+  var d=new Date(t);
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function fmtTime(t){
+  var d=new Date(t);
+  return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+}
+function render(){
+  prune();
+  document.getElementById("cnt").textContent=pts.length;
+  var total=0;
+  for(var i=1;i<pts.length;i++)total+=hav(pts[i-1],pts[i]);
+  document.getElementById("dist").textContent=(total/1000).toFixed(1)+"km";
+  var daySet={};
+  pts.forEach(function(p){daySet[fmtDate(p.t)]=1});
+  document.getElementById("days").textContent=Object.keys(daySet).length+"일";
+  var items=document.getElementById("items");
+  if(!pts.length){items.innerHTML='<div class="item"><span>기록 없음</span><span>기록 시작을 눌러보세요</span></div>';}
+  else{
+    var byDay={};
+    pts.forEach(function(p){var k=fmtDate(p.t);if(!byDay[k])byDay[k]=[];byDay[k].push(p)});
+    items.innerHTML=Object.keys(byDay).sort().reverse().slice(0,60).map(function(k){
+      var arr=byDay[k],d=0;
+      for(var i=1;i<arr.length;i++)d+=hav(arr[i-1],arr[i]);
+      return '<div class="item"><span>'+k+'</span><span>'+arr.length+'지점 · '+(d/1000).toFixed(1)+'km · '+fmtTime(arr[0].t)+'~'+fmtTime(arr[arr.length-1].t)+'</span></div>';
+    }).join("");
+  }
+  drawMap();
+}
+function drawMap(){
+  var c=document.getElementById("map"),ctx=c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+  ctx.strokeStyle="#24384a";ctx.lineWidth=1;
+  for(var x=0;x<c.width;x+=64){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,c.height);ctx.stroke()}
+  for(var y=0;y<c.height;y+=64){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(c.width,y);ctx.stroke()}
+  ctx.fillStyle="#8fb8d8";ctx.font="20px sans-serif";
+  if(!pts.length){ctx.fillText("기록된 위치가 여기에 동선으로 그려져요",70,220);return}
+  var minLat=1e9,maxLat=-1e9,minLng=1e9,maxLng=-1e9;
+  pts.forEach(function(p){
+    minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);
+    minLng=Math.min(minLng,p.lng);maxLng=Math.max(maxLng,p.lng);
+  });
+  var padLat=Math.max((maxLat-minLat)*0.15,0.001),padLng=Math.max((maxLng-minLng)*0.15,0.001);
+  minLat-=padLat;maxLat+=padLat;minLng-=padLng;maxLng+=padLng;
+  function X(lng){return (lng-minLng)/(maxLng-minLng)*c.width}
+  function Y(lat){return c.height-(lat-minLat)/(maxLat-minLat)*c.height}
+  ctx.strokeStyle="#30d158";ctx.lineWidth=4;ctx.beginPath();
+  pts.forEach(function(p,i){if(i===0)ctx.moveTo(X(p.lng),Y(p.lat));else ctx.lineTo(X(p.lng),Y(p.lat))});
+  ctx.stroke();
+  pts.forEach(function(p,i){
+    ctx.fillStyle=i===pts.length-1?"#ffd60a":"#30d158";
+    ctx.beginPath();ctx.arc(X(p.lng),Y(p.lat),i===pts.length-1?9:5,0,7);ctx.fill();
+  });
+  ctx.fillStyle="#fff";ctx.font="18px sans-serif";
+  ctx.fillText("노란 점 = 마지막 위치",16,28);
+}
+function setStatus(html){document.getElementById("status").innerHTML=html}
+function onPos(pos){
+  var lat=pos.coords.latitude,lng=pos.coords.longitude,acc=pos.coords.accuracy;
+  var added=addPoint(lat,lng,acc);
+  setStatus("<b>기록 중</b> "+fmtTime(Date.now())+"<br>위도 "+lat.toFixed(5)+" · 경도 "+lng.toFixed(5)+"<br><span style='color:#aaa'>오차 약 "+Math.round(acc)+"m"+(added?" · 새 지점 저장":" · 가까워서 건너뜀")+"</span>");
+}
+function onErr(err){
+  setStatus("<b style='color:#ff6961'>위치를 못 가져왔어요</b><br><span style='color:#aaa'>위치 권한을 허용했는지, GPS가 켜져 있는지 확인하세요 ("+err.message+")</span>");
+}
+document.getElementById("startBtn").addEventListener("click",function(){
+  if(!navigator.geolocation){setStatus("이 기기는 GPS를 지원하지 않아요");return}
+  if(watchId!==null){setStatus("<b>이미 기록 중이에요</b>");return}
+  setStatus("위치 찾는 중...");
+  watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:30000,timeout:20000});
+});
+document.getElementById("stopBtn").addEventListener("click",function(){
+  if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null}
+  setStatus("기록 중지됨<br><span style='color:#aaa'>지금까지 "+pts.length+"지점 저장돼 있어요</span>");
+});
+document.getElementById("nowBtn").addEventListener("click",function(){
+  if(!navigator.geolocation){setStatus("이 기기는 GPS를 지원하지 않아요");return}
+  setStatus("위치 찾는 중...");
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var last=pts[pts.length-1];
+    pts.push({t:Date.now(),lat:pos.coords.latitude,lng:pos.coords.longitude,acc:Math.round(pos.coords.accuracy||0)});
+    save();render();
+    setStatus("<b>1번 기록했어요</b> "+fmtTime(Date.now())+"<br>위도 "+pos.coords.latitude.toFixed(5)+" · 경도 "+pos.coords.longitude.toFixed(5));
+  },onErr,{enableHighAccuracy:true,timeout:20000});
+});
+document.getElementById("exportBtn").addEventListener("click",function(){
+  var blob=new Blob([JSON.stringify(pts,null,2)],{type:"application/json"});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="location-year.json";
+  a.click();
+});
+document.getElementById("clearBtn").addEventListener("click",function(){
+  if(!confirm("위치 기록을 전부 삭제할까요?"))return;
+  pts=[];save();render();
+  setStatus("전부 삭제했어요");
+});
+render();
+if(window.__onestoreBridge)window.__onestoreBridge.markGameReady();
+</script>
+</body>
+</html>
