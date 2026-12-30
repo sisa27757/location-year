@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>1년 위치기록</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script>
 /* ONE store H5 SDK v1.2.0 (원스토어 등록 대비, 없어도 동작) */
 (function(){
@@ -40,7 +41,7 @@ button{border:0;border-radius:14px;padding:15px 10px;font-size:18px;font-weight:
 #startBtn{background:#30d158;color:#000}
 #stopBtn{background:#ff453a;color:#fff}
 .sub{background:#2a2a2a;color:#fff;font-weight:600}
-canvas{width:100%;height:320px;background:#16202a;border-radius:16px}
+#map{width:100%;height:380px;background:#16202a;border-radius:16px;z-index:0}
 #stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
 #stats div{background:#1c1c1c;border-radius:14px;padding:12px 4px}
 #stats b{display:block;font-size:22px;color:#30d158}
@@ -54,13 +55,13 @@ canvas{width:100%;height:320px;background:#16202a;border-radius:16px}
 <body>
 <div id="app">
   <h1>1년 위치기록</h1>
-  <div class="note">내 GPS 위치를 이 기기에만 저장해요. 서버로 보내지 않아요. 앱 화면이 켜져 있을 때 기록되고, 앱을 닫으면 기록이 멈춰요. 1년(365일) 지난 기록은 자동으로 지워져요.</div>
+  <div class="note">내 GPS 위치를 이 기기에만 저장해요. 서버로 보내지 않아요. 앱 화면이 켜져 있을 때 기록되고, 앱을 닫으면 기록이 멈춰요. 배경 지도는 OpenStreetMap에서 불러와요. 1년(365일) 지난 기록은 자동으로 지워져요.</div>
   <div id="status">아직 기록 안 함<br><span style="color:#aaa">기록 시작을 누르고 위치 권한을 허용하세요</span></div>
   <div class="row">
     <button id="startBtn">기록 시작</button>
     <button id="stopBtn">기록 중지</button>
   </div>
-  <canvas id="map" width="640" height="440"></canvas>
+  <div id="map"></div>
   <div id="stats">
     <div><b id="cnt">0</b><span>기록 지점</span></div>
     <div><b id="dist">0km</b><span>총 이동거리</span></div>
@@ -73,6 +74,7 @@ canvas{width:100%;height:320px;background:#16202a;border-radius:16px}
   </div>
   <div id="list"><h2>날짜별 기록</h2><div id="items"></div></div>
 </div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 var pts=[];
 try{pts=JSON.parse(localStorage.getItem("location-year")||"[]")}catch(e){pts=[]}
@@ -125,32 +127,29 @@ function render(){
   }
   drawMap();
 }
+var map=null,routeLine=null,lastMarker=null,pointLayer=null;
 function drawMap(){
-  var c=document.getElementById("map"),ctx=c.getContext("2d");
-  ctx.clearRect(0,0,c.width,c.height);
-  ctx.strokeStyle="#24384a";ctx.lineWidth=1;
-  for(var x=0;x<c.width;x+=64){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,c.height);ctx.stroke()}
-  for(var y=0;y<c.height;y+=64){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(c.width,y);ctx.stroke()}
-  ctx.fillStyle="#8fb8d8";ctx.font="20px sans-serif";
-  if(!pts.length){ctx.fillText("기록된 위치가 여기에 동선으로 그려져요",70,220);return}
-  var minLat=1e9,maxLat=-1e9,minLng=1e9,maxLng=-1e9;
+  if(typeof L==="undefined")return;
+  if(!map){
+    map=L.map("map").setView([36.5,127.8],7);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+      maxZoom:19,attribution:"© OpenStreetMap"
+    }).addTo(map);
+    pointLayer=L.layerGroup().addTo(map);
+  }
+  pointLayer.clearLayers();
+  if(routeLine){map.removeLayer(routeLine);routeLine=null}
+  if(lastMarker){map.removeLayer(lastMarker);lastMarker=null}
+  if(!pts.length){map.setView([36.5,127.8],7);return}
+  var latlngs=pts.map(function(p){return [p.lat,p.lng]});
+  routeLine=L.polyline(latlngs,{color:"#30d158",weight:5}).addTo(map);
   pts.forEach(function(p){
-    minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);
-    minLng=Math.min(minLng,p.lng);maxLng=Math.max(maxLng,p.lng);
+    L.circleMarker([p.lat,p.lng],{radius:5,color:"#0a7a2f",fillColor:"#30d158",fillOpacity:1}).addTo(pointLayer);
   });
-  var padLat=Math.max((maxLat-minLat)*0.15,0.001),padLng=Math.max((maxLng-minLng)*0.15,0.001);
-  minLat-=padLat;maxLat+=padLat;minLng-=padLng;maxLng+=padLng;
-  function X(lng){return (lng-minLng)/(maxLng-minLng)*c.width}
-  function Y(lat){return c.height-(lat-minLat)/(maxLat-minLat)*c.height}
-  ctx.strokeStyle="#30d158";ctx.lineWidth=4;ctx.beginPath();
-  pts.forEach(function(p,i){if(i===0)ctx.moveTo(X(p.lng),Y(p.lat));else ctx.lineTo(X(p.lng),Y(p.lat))});
-  ctx.stroke();
-  pts.forEach(function(p,i){
-    ctx.fillStyle=i===pts.length-1?"#ffd60a":"#30d158";
-    ctx.beginPath();ctx.arc(X(p.lng),Y(p.lat),i===pts.length-1?9:5,0,7);ctx.fill();
-  });
-  ctx.fillStyle="#fff";ctx.font="18px sans-serif";
-  ctx.fillText("노란 점 = 마지막 위치",16,28);
+  var last=pts[pts.length-1];
+  lastMarker=L.marker([last.lat,last.lng]).addTo(map).bindPopup("마지막 위치 "+fmtTime(last.t));
+  if(pts.length===1)map.setView([last.lat,last.lng],15);
+  else map.fitBounds(routeLine.getBounds(),{padding:[30,30]});
 }
 function setStatus(html){document.getElementById("status").innerHTML=html}
 function onPos(pos){
