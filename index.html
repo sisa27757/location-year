@@ -53,11 +53,11 @@ button{border:0;border-radius:12px;padding:14px 10px;font-size:16px;font-weight:
 <body>
 <div id="app">
   <h1>1년 위치기록</h1>
-  <div class="note">위치는 이 기기에만 저장돼요. 화면이 켜져 있을 때만 기록되고, 1년 지난 기록은 자동으로 지워져요.</div>
+  <div class="note">위치는 이 기기에만 저장돼요. 이 화면을 열어둔 동안만 기록되고, 화면을 닫으면 멈춰요. 1년 지난 기록은 자동으로 지워져요.</div>
   <div id="status">아직 기록 안 함<br><span style="color:#aaa">기록 시작을 누르고 위치 권한을 허용하세요</span></div>
   <div class="row">
-    <button id="startBtn">기록 시작</button>
-    <button id="stopBtn">기록 중지</button>
+    <button id="startBtn">계속 기록 시작</button>
+    <button id="stopBtn" disabled style="opacity:.4">기록 중지</button>
   </div>
   <div id="map"></div>
   <div id="stats">
@@ -66,7 +66,7 @@ button{border:0;border-radius:12px;padding:14px 10px;font-size:16px;font-weight:
     <div><b id="days">0일</b><span>기록한 날</span></div>
   </div>
   <div class="row">
-    <button class="sub" id="nowBtn">지금 위치 1번 기록</button>
+    <button class="sub" id="nowBtn">지금 위치만 1번 기록</button>
     <button class="sub" id="exportBtn">기록 내보내기</button>
     <button class="sub" id="clearBtn">전부 삭제</button>
   </div>
@@ -173,12 +173,14 @@ function onErr(err){
   setStatus("<b style='color:#ff6961'>위치를 못 가져왔어요</b><br><span style='color:#aaa'>위치 권한을 허용했는지, GPS가 켜져 있는지 확인하세요 ("+err.message+")</span>");
 }
 document.getElementById("startBtn").addEventListener("click",function(){
+  var sb=document.getElementById("stopBtn");sb.disabled=false;sb.style.opacity="1";
   if(!navigator.geolocation){setStatus("이 기기는 GPS를 지원하지 않아요");return}
   if(watchId!==null){setStatus("<b>이미 기록 중이에요</b>");return}
   setStatus("위치 찾는 중...");
   watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:30000,timeout:20000});
 });
 document.getElementById("stopBtn").addEventListener("click",function(){
+  this.disabled=true;this.style.opacity=".4";
   if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null}
   setStatus("기록 중지됨<br><span style='color:#aaa'>지금까지 "+pts.length+"지점 저장돼 있어요</span>");
 });
