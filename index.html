@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>1년 위치기록</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script>
 /* ONE store H5 SDK v1.2.0 (원스토어 등록 대비, 없어도 동작) */
 (function(){
@@ -55,7 +54,7 @@ button{border:0;border-radius:14px;padding:15px 10px;font-size:18px;font-weight:
 <body>
 <div id="app">
   <h1>1년 위치기록</h1>
-  <div class="note">내 GPS 위치를 이 기기에만 저장해요. 서버로 보내지 않아요. 앱 화면이 켜져 있을 때 기록되고, 앱을 닫으면 기록이 멈춰요. 배경 지도는 OpenStreetMap에서 불러와요. 1년(365일) 지난 기록은 자동으로 지워져요.</div>
+  <div class="note">내 GPS 위치를 이 기기에만 저장해요. 서버로 보내지 않아요. 앱 화면이 켜져 있을 때 기록되고, 앱을 닫으면 기록이 멈춰요. 배경 지도는 카카오맵에서 불러와요. 1년(365일) 지난 기록은 자동으로 지워져요.</div>
   <div id="status">아직 기록 안 함<br><span style="color:#aaa">기록 시작을 누르고 위치 권한을 허용하세요</span></div>
   <div class="row">
     <button id="startBtn">기록 시작</button>
@@ -74,7 +73,7 @@ button{border:0;border-radius:14px;padding:15px 10px;font-size:18px;font-weight:
   </div>
   <div id="list"><h2>날짜별 기록</h2><div id="items"></div></div>
 </div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=5e44c557adbae777f8ab255c1a98501a"></script>
 <script>
 var pts=[];
 try{pts=JSON.parse(localStorage.getItem("location-year")||"[]")}catch(e){pts=[]}
@@ -127,29 +126,43 @@ function render(){
   }
   drawMap();
 }
-var map=null,routeLine=null,lastMarker=null,pointLayer=null;
+var map=null,routeLine=null,lastMarker=null,pointMarkers=[];
 function drawMap(){
-  if(typeof L==="undefined")return;
+  if(!window.kakao||!kakao.maps)return;
   if(!map){
-    map=L.map("map").setView([36.5,127.8],7);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
-      maxZoom:19,attribution:"© OpenStreetMap"
-    }).addTo(map);
-    pointLayer=L.layerGroup().addTo(map);
+    map=new kakao.maps.Map(document.getElementById("map"),{
+      center:new kakao.maps.LatLng(36.5,127.8),level:13
+    });
   }
-  pointLayer.clearLayers();
-  if(routeLine){map.removeLayer(routeLine);routeLine=null}
-  if(lastMarker){map.removeLayer(lastMarker);lastMarker=null}
-  if(!pts.length){map.setView([36.5,127.8],7);return}
-  var latlngs=pts.map(function(p){return [p.lat,p.lng]});
-  routeLine=L.polyline(latlngs,{color:"#30d158",weight:5}).addTo(map);
-  pts.forEach(function(p){
-    L.circleMarker([p.lat,p.lng],{radius:5,color:"#0a7a2f",fillColor:"#30d158",fillOpacity:1}).addTo(pointLayer);
+  if(routeLine){routeLine.setMap(null);routeLine=null}
+  if(lastMarker){lastMarker.setMap(null);lastMarker=null}
+  pointMarkers.forEach(function(m){m.setMap(null)});
+  pointMarkers=[];
+  if(!pts.length){map.setCenter(new kakao.maps.LatLng(36.5,127.8));map.setLevel(13);return}
+  var show=pts.slice(-2000);
+  var path=show.map(function(p){return new kakao.maps.LatLng(p.lat,p.lng)});
+  routeLine=new kakao.maps.Polyline({
+    map:map,path:path,strokeWeight:5,strokeColor:"#30d158",strokeOpacity:0.9
+  });
+  show.slice(-300).forEach(function(p){
+    pointMarkers.push(new kakao.maps.Circle({
+      map:map,center:new kakao.maps.LatLng(p.lat,p.lng),radius:15,
+      strokeWeight:2,strokeColor:"#0a7a2f",fillColor:"#30d158",fillOpacity:1
+    }));
   });
   var last=pts[pts.length-1];
-  lastMarker=L.marker([last.lat,last.lng]).addTo(map).bindPopup("마지막 위치 "+fmtTime(last.t));
-  if(pts.length===1)map.setView([last.lat,last.lng],15);
-  else map.fitBounds(routeLine.getBounds(),{padding:[30,30]});
+  lastMarker=new kakao.maps.Marker({
+    map:map,position:new kakao.maps.LatLng(last.lat,last.lng),
+    title:"마지막 위치 "+fmtTime(last.t)
+  });
+  if(pts.length===1){
+    map.setCenter(new kakao.maps.LatLng(last.lat,last.lng));
+    map.setLevel(4);
+  }else{
+    var bounds=new kakao.maps.LatLngBounds();
+    path.forEach(function(ll){bounds.extend(ll)});
+    map.setBounds(bounds);
+  }
 }
 function setStatus(html){document.getElementById("status").innerHTML=html}
 function onPos(pos){
